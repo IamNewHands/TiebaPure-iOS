@@ -244,11 +244,17 @@ jobs:
   # passing (~4-6 minutes wall clock), while unit and UI tests run in parallel.
   release-artifact:
     name: Release build + unsigned IPA
+    # `!cancelled()` keeps the IPA reachable when the compile lane loses its
+    # runner. That lane is only a fast feedback shortcut; this job compiles
+    # the Release configuration itself, so a cancelled compile check says
+    # nothing about whether a package can be produced.
     if: >-
-      github.ref_type == 'tag'
-      || github.event_name == 'release'
-      || github.event_name == 'workflow_dispatch'
-      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      !cancelled() && (
+        github.ref_type == 'tag'
+        || github.event_name == 'release'
+        || github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      )
     needs: [build-only]
     runs-on: macos-26
     timeout-minutes: 40
