@@ -1,6 +1,11 @@
 name: TiebaPure
 options:
   minimumXcodeGenVersion: 2.45.0
+  # Pinned so the release gate's byte comparison stays reproducible. Without
+  # it the generated LastUpgradeCheck follows whatever xcodegen the runner
+  # installed, and a newer one rewrites that single line, failing the gate on
+  # a project that is otherwise identical.
+  xcodeVersion: "14.3"
   bundleIdPrefix: dev.infinityf4p
   deploymentTarget:
     iOS: "16.4"
