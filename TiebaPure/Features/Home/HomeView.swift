@@ -738,7 +738,8 @@ struct HomeView: View {
                   requestedSession == account?.sessionIdentity else { return }
             let visibleNext = next.filter(TiebaContentFilter.shouldKeep(thread:))
             if requestedPage == 1 {
-                threads = HomeFeedMerge.refresh(existing: threads, incoming: visibleNext)
+                // A refresh replaces the feed instead of merging into it.
+                threads = HomeFeedMerge.replacing(with: visibleNext)
             } else {
                 threads = HomeFeedMerge.append(existing: threads, incoming: visibleNext)
             }
@@ -854,14 +855,22 @@ private enum HomeScrollTarget {
 enum HomeFeedMerge {
     static let maximumItemCount = 300
 
-    static func refresh(
-        existing: [ThreadSummary],
-        incoming: [ThreadSummary],
+    /// A refresh starts the feed over.
+    ///
+    /// Carrying the previous list over put every thread the reader had
+    /// already scrolled past behind the new page, so continuing to scroll
+    /// walked straight back into old threads and the next service page was
+    /// appended after them. The feed is a recommendation stream, not an
+    /// archive: a refresh keeps only what it just received and pagination
+    /// then extends that list, which lets the reader keep scrolling into
+    /// fresh threads.
+    static func replacing(
+        with incoming: [ThreadSummary],
         maximumItemCount: Int = HomeFeedMerge.maximumItemCount
     ) -> [ThreadSummary] {
         merge(
             preferred: incoming,
-            fallback: existing,
+            fallback: [],
             maximumItemCount: maximumItemCount
         )
     }

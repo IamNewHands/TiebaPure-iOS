@@ -74,7 +74,16 @@ jobs:
   # not recompiled from scratch on every run.
   unit-tests:
     name: Unit tests + iOS 16 linkage
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' }}
+    # The macOS lanes run one at a time. Four jobs requesting macos-26 at
+    # once was what lost the runner: GitHub cancelled every one of them
+    # with "not acquired by Runner of type hosted" after the queue gave up,
+    # so nothing was compiled. One job per stage is slower on a healthy
+    # queue and far more likely to finish on a congested one.
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
+    # Chained behind the release job so only one macos-26 job is in flight at
+    # a time. On a pull request the release job is skipped and this one still
+    # runs, which is what `!cancelled()` buys.
+    needs: [release-artifact]
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -147,7 +156,8 @@ jobs:
 
   ui-tests-iphone:
     name: UI smoke tests (iPhone)
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
+    needs: [unit-tests]
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -194,7 +204,8 @@ jobs:
 
   ui-tests-ipad:
     name: UI smoke test (iPad)
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
+    needs: [ui-tests-iphone]
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -327,6 +338,7 @@ jobs:
   # every always-on lane.
   ci-ok:
     name: ci-ok
+    if: ${{ !cancelled() }}
     needs: [build-only, unit-tests, ui-tests-iphone, ui-tests-ipad]
     runs-on: ubuntu-latest
     steps:
