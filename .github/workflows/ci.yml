@@ -37,6 +37,11 @@ jobs:
   # of a green run is zero.
   build-only:
     name: Compile check
+    # Everything macOS queues behind the IPA job, one at a time. When this
+    # lane led the chain it spent the whole 15-minute runner wait alone and
+    # was cancelled, which took the packaging with it.
+    if: ${{ !cancelled() }}
+    needs: [release-artifact]
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -83,7 +88,7 @@ jobs:
     # Chained behind the release job so only one macos-26 job is in flight at
     # a time. On a pull request the release job is skipped and this one still
     # runs, which is what `!cancelled()` buys.
-    needs: [release-artifact]
+    needs: [build-only]
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -255,7 +260,7 @@ jobs:
         || github.event_name == 'workflow_dispatch'
         || (github.event_name == 'push' && github.ref == 'refs/heads/main')
       )
-    needs: [build-only]
+    needs: []
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -345,7 +350,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: ${{ !cancelled() }}
-    needs: [build-only, unit-tests, ui-tests-iphone, ui-tests-ipad]
+    needs: [release-artifact, build-only, unit-tests, ui-tests-iphone, ui-tests-ipad]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All required checks passed."
