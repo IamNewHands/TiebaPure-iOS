@@ -106,6 +106,69 @@ enum ThreadPageMainPostPolicy {
     }
 }
 
+/// The 楼中楼 preview on a thread page is rendered by the service for the
+/// requested sort. Under 热门 (`r=2`) it downgrades a 楼中楼 image or video
+/// attachment to the bare text `[图片]` / `[视频]`, while 正序 and 倒序 return
+/// the real media blocks for the very same reply. The floor endpoint keeps
+/// answering with the rich blocks regardless of sort, so a preview that
+/// carries only the placeholder is re-read from there before it is shown.
+enum SubpostMediaHydrationPolicy {
+    /// A page can hold many floors with media replies; the preview shows three
+    /// replies per floor, so re-reading every one of them would turn a page
+    /// load into dozens of requests. The bound keeps the cost of one page in
+    /// the same order as the page request itself.
+    static let maximumPostsPerPage = 6
+
+    static func needsHydration(_ post: Post) -> Bool {
+        guard post.previewSubposts.isEmpty == false else { return false }
+        return post.previewSubposts.contains { subpost in
+            let hasMedia = subpost.blocks.contains { block in
+                switch block {
+                case .image, .video:
+                    return true
+                default:
+                    return false
+                }
+            }
+            guard hasMedia == false else { return false }
+            return subpost.blocks.contains { block in
+                guard case let .text(text) = block else { return false }
+                return text.contains(InlineMediaPlaceholder.image)
+                    || text.contains(InlineMediaPlaceholder.video)
+            }
+        }
+    }
+
+    /// Replaces only the blocks of a reply the floor endpoint answered for.
+    /// Author, time, floor and the local like state all stay as the list showed
+    /// them: the re-read exists to restore media, not to overwrite a tap that
+    /// happened after the page landed.
+    static func merging(_ hydrated: [Subpost], into post: Post) -> Post {
+        guard hydrated.isEmpty == false else { return post }
+        var byID: [UInt64: Subpost] = [:]
+        for subpost in hydrated where byID[subpost.id] == nil {
+            byID[subpost.id] = subpost
+        }
+        var result = post
+        result.previewSubposts = post.previewSubposts.map { subpost in
+            guard let replacement = byID[subpost.id] else { return subpost }
+            var merged = subpost
+            merged.blocks = replacement.blocks
+            return merged
+        }
+        return result
+    }
+
+    /// Applies `merging` to the replies and the main post of one page.
+    static func merging(_ hydrated: [UInt64: [Subpost]], into page: ThreadPage) -> ThreadPage {
+        guard hydrated.isEmpty == false else { return page }
+        var result = page
+        result.posts = page.posts.map { merging(hydrated[$0.id] ?? [], into: $0) }
+        result.mainPost = page.mainPost.map { merging(hydrated[$0.id] ?? [], into: $0) }
+        return result
+    }
+}
+
 enum ThreadReplySort: Int, CaseIterable, Identifiable, Sendable {
     case hot = 2
     case ascending = 0

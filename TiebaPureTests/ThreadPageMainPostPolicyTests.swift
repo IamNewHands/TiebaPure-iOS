@@ -146,6 +146,103 @@ final class ThreadPageMainPostPolicyTests: XCTestCase {
         XCTAssertNil(ThreadMainPostFallback(thread: summary))
     }
 
+    // MARK: - 热门 楼中楼 media
+
+    /// 热门 (`r=2`) answers a 楼中楼 image as the bare text `[图片]`; that is
+    /// what the hydration pass looks for.
+    func testPlaceholderOnlySubpostNeedsHydration() {
+        let post = makePost(
+            id: 300,
+            floor: 11,
+            previewSubposts: [makeSubpost(id: 301, blocks: [.text(" : "), .text("[图片]")])]
+        )
+
+        XCTAssertTrue(SubpostMediaHydrationPolicy.needsHydration(post))
+    }
+
+    func testSubpostThatAlreadyCarriesMediaNeedsNoHydration() {
+        let image = ImageContent(
+            thumbnailURL: URL(string: "https://tiebapic.baidu.com/a.jpg"),
+            originalURL: nil,
+            width: 500,
+            height: 264,
+            showOriginalButton: false
+        )
+        let post = makePost(
+            id: 300,
+            floor: 11,
+            previewSubposts: [makeSubpost(id: 301, blocks: [.text(" : "), .image(image)])]
+        )
+
+        XCTAssertFalse(SubpostMediaHydrationPolicy.needsHydration(post))
+    }
+
+    func testPostWithoutPreviewSubpostsNeedsNoHydration() {
+        XCTAssertFalse(SubpostMediaHydrationPolicy.needsHydration(makePost(id: 300, floor: 2)))
+    }
+
+    /// The re-read restores blocks only. A like the reader tapped after the
+    /// page landed must survive it.
+    func testHydrationReplacesBlocksAndKeepsLocalLikeState() {
+        let image = ImageContent(
+            thumbnailURL: URL(string: "https://tiebapic.baidu.com/a.jpg"),
+            originalURL: nil,
+            width: 500,
+            height: 264,
+            showOriginalButton: false
+        )
+        var listed = makeSubpost(id: 301, blocks: [.text(" : "), .text("[图片]")])
+        listed.isLiked = true
+        listed.likeCount = 4
+        let post = makePost(id: 300, floor: 11, previewSubposts: [listed])
+
+        let rich = makeSubpost(id: 301, blocks: [.text(" : "), .image(image)])
+        let merged = SubpostMediaHydrationPolicy.merging([rich], into: post)
+
+        XCTAssertEqual(merged.previewSubposts.count, 1)
+        XCTAssertEqual(merged.previewSubposts[0].blocks, [.text(" : "), .image(image)])
+        XCTAssertTrue(merged.previewSubposts[0].isLiked)
+        XCTAssertEqual(merged.previewSubposts[0].likeCount, 4)
+    }
+
+    func testHydrationIgnoresRepliesThePageDidNotShow() {
+        let post = makePost(
+            id: 300,
+            floor: 11,
+            previewSubposts: [makeSubpost(id: 301, blocks: [.text("[图片]")])]
+        )
+        let unrelated = makeSubpost(id: 999, blocks: [.text("别的楼中楼")])
+
+        let merged = SubpostMediaHydrationPolicy.merging([unrelated], into: post)
+
+        XCTAssertEqual(merged.previewSubposts, post.previewSubposts)
+    }
+
+    func testPageHydrationPatchesRepliesAndMainPost() {
+        let reply = makePost(
+            id: 201,
+            floor: 2,
+            previewSubposts: [makeSubpost(id: 301, blocks: [.text("[图片]")])]
+        )
+        let main = makePost(
+            id: 100,
+            floor: 1,
+            previewSubposts: [makeSubpost(id: 401, blocks: [.text("[图片]")])]
+        )
+        let page = makePage(mainPost: main, posts: [reply], currentPage: 1)
+
+        let merged = SubpostMediaHydrationPolicy.merging(
+            [
+                201: [makeSubpost(id: 301, blocks: [.text("有图"), .text("仍然没有图片块")])],
+                100: [makeSubpost(id: 401, blocks: [.text("主楼楼中楼")])],
+            ],
+            into: page
+        )
+
+        XCTAssertEqual(merged.posts[0].previewSubposts[0].blocks, [.text("有图"), .text("仍然没有图片块")])
+        XCTAssertEqual(merged.mainPost?.previewSubposts[0].blocks, [.text("主楼楼中楼")])
+    }
+
     private func makePage(
         mainPost: Post?,
         posts: [Post],
@@ -176,7 +273,11 @@ final class ThreadPageMainPostPolicyTests: XCTestCase {
         )
     }
 
-    private func makePost(id: UInt64, floor: Int) -> Post {
+    private func makePost(
+        id: UInt64,
+        floor: Int,
+        previewSubposts: [Subpost] = []
+    ) -> Post {
         Post(
             id: id,
             threadID: 1,
@@ -185,9 +286,21 @@ final class ThreadPageMainPostPolicyTests: XCTestCase {
             ipAddress: nil,
             createdAt: nil,
             blocks: [.text("第\(floor)楼")],
-            subpostCount: 0,
+            subpostCount: previewSubposts.count,
             likeCount: 0,
-            previewSubposts: []
+            previewSubposts: previewSubposts
+        )
+    }
+
+    private func makeSubpost(id: UInt64, blocks: [ContentBlock]) -> Subpost {
+        Subpost(
+            id: id,
+            floor: 0,
+            author: makeUser(),
+            ipAddress: nil,
+            blocks: blocks,
+            createdAt: nil,
+            likeCount: 0
         )
     }
 

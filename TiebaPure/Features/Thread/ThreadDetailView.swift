@@ -2103,6 +2103,22 @@ struct ThreadDetailView: View {
                     threadID: threadID
                 )
             }
+            // 热门 (`r=2`) makes the service answer a 楼中楼 image or video as
+            // the bare text `[图片]` / `[视频]`, while 正序 and 倒序 return the
+            // real media blocks for the same reply. The floor endpoint is not
+            // sort-dependent, so the previews that lost their media are
+            // re-read from there before the page is shown.
+            if let forumID, forumID > 0 {
+                mergedPage = await hydratingSubpostMedia(
+                    in: mergedPage,
+                    forumID: forumID,
+                    account: requestedAccount
+                )
+                guard generation == requestGeneration,
+                      requestedSession == account?.sessionIdentity,
+                      requestedSeeLz == seeLz,
+                      requestedSort == sortType else { return }
+            }
             if ThreadPageMainPostPolicy.needsFirstPageRecovery(
                 mergedPage,
                 requestedPage: requestedPage
@@ -2225,6 +2241,46 @@ struct ThreadDetailView: View {
         } else if didCompletePage {
             requestPendingAutomaticPageLoadIfPossible()
         }
+    }
+
+    /// Re-reads the floors whose 楼中楼 preview carries only the `[图片]` /
+    /// `[视频]` placeholder. The reply feed answers those floors with the real
+    /// media blocks whatever sort produced the page, so the preview can be
+    /// repaired after the fact instead of forcing a different sort on the
+    /// reader. A floor that fails stays as the page showed it: restoring media
+    /// is an enhancement and must never fail the thread load itself.
+    private func hydratingSubpostMedia(
+        in page: ThreadPage,
+        forumID: Int64,
+        account: Account?
+    ) async -> ThreadPage {
+        var seenIDs = Set<UInt64>()
+        let candidates = (page.posts + [page.mainPost].compactMap { $0 })
+            .filter { seenIDs.insert($0.id).inserted }
+            .filter(SubpostMediaHydrationPolicy.needsHydration)
+            .prefix(SubpostMediaHydrationPolicy.maximumPostsPerPage)
+        guard candidates.isEmpty == false else { return page }
+        var hydrated: [UInt64: [Subpost]] = [:]
+        for post in candidates {
+            do {
+                let replies = try await environment.api.subposts(
+                    account: account,
+                    threadID: threadID,
+                    postID: post.id,
+                    forumID: forumID,
+                    page: 1,
+                    subpostID: 0
+                )
+                if replies.isEmpty == false {
+                    hydrated[post.id] = replies
+                }
+            } catch is CancellationError {
+                return page
+            } catch {
+                continue
+            }
+        }
+        return SubpostMediaHydrationPolicy.merging(hydrated, into: page)
     }
 
     private func openSubpostsIfPossible(_ post: Post) {
