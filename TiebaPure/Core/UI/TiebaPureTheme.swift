@@ -77,6 +77,17 @@ enum PaginationPrefetchPolicy {
     }
 }
 
+/// One owner for the next page number. The service can answer with a page
+/// number that already reached the platform limit, and adding one to that
+/// would overflow instead of ending the feed.
+enum TiebaPaginationPolicy {
+    static func nextPage(requestedPage: Int, responseCurrentPage: Int) -> Int? {
+        let currentPage = max(requestedPage, responseCurrentPage)
+        guard currentPage > 0, currentPage < Int(Int32.max) else { return nil }
+        return currentPage + 1
+    }
+}
+
 struct LocallyFilteredPaginationDecision: Equatable {
     let consecutiveHiddenPageCount: Int
     let shouldAutomaticallyLoadNextPage: Bool

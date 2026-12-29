@@ -39,9 +39,13 @@ struct PostRowView: View {
     }
 
     var body: some View {
+        // A floor whose previews were all removed by local rules still owns
+        // real replies, so the entry to 楼中楼 must survive.
+        let showsSubposts = post.previewSubposts.isEmpty == false
+            || (post.subpostCount > 0 && onOpenSubposts != nil)
         let metadataPlacement = ThreadPostMetadataPlacement.resolve(
             isMainPost: isMainPost,
-            hasPreviewSubposts: post.previewSubposts.isEmpty == false
+            hasPreviewSubposts: showsSubposts
         )
         ReaderCard(
             showsDivider: isMainPost == false,
@@ -113,7 +117,7 @@ struct PostRowView: View {
                         placement: metadataPlacement
                     )
 
-                    if post.previewSubposts.isEmpty == false {
+                    if showsSubposts {
                         SubpostPreviewView(
                             subposts: post.previewSubposts,
                             totalCount: post.subpostCount,

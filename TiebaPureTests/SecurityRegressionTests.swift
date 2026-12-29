@@ -472,7 +472,13 @@ final class SecurityRegressionTests: XCTestCase {
     }
 
     func testVideoDownloadStreamsTrustedMP4ToLeaseAndReleaseDeletesFile() async throws {
-        SecurityURLProtocol.payload = Data(repeating: 0x5a, count: 128 * 1_024)
+        // A real MP4 header: size, ftyp, major brand, minor version, compat brands.
+        var videoPayload = Data([0x00, 0x00, 0x00, 0x18])
+        videoPayload.append(contentsOf: Array("ftypisom".utf8))
+        videoPayload.append(contentsOf: [0x00, 0x00, 0x02, 0x00])
+        videoPayload.append(contentsOf: Array("isommp42".utf8))
+        videoPayload.append(Data(repeating: 0x5a, count: 128 * 1_024))
+        SecurityURLProtocol.payload = videoPayload
         SecurityURLProtocol.mimeType = "video/mp4"
         let directory = try Self.makeVideoTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

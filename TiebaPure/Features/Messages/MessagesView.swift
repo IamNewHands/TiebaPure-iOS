@@ -108,12 +108,13 @@ struct MessagesView: View {
                 systemImage: "person.crop.circle.badge.exclamationmark"
             )
             .accessibilityIdentifier("messages-login-prompt")
-        } else if isLoading, didLoad == false {
+        } else if isLoading, items.isEmpty {
             ReaderStateView.loading("正在加载消息")
         } else if let errorMessage, items.isEmpty {
             ReaderStateScrollView(refresh: { await reload() }) {
                 ReaderStateView.error(message: errorMessage) {
-                    Task { await reload() }
+                    // 重试从失败的那一页继续，不重放第一页。
+                    Task { await loadMore() }
                 }
             }
         } else if items.isEmpty {
@@ -140,10 +141,11 @@ struct MessagesView: View {
                     .accessibilityHint("打开该帖子并定位到相关楼层")
                     .accessibilityIdentifier("message-row-\(message.id)")
                     .onAppear {
-                        guard PaginationPrefetchPolicy.shouldLoadMore(
-                            currentIndex: index,
-                            totalCount: items.count
-                        ) else { return }
+                        guard errorMessage == nil,
+                              PaginationPrefetchPolicy.shouldLoadMore(
+                                  currentIndex: index,
+                                  totalCount: items.count
+                              ) else { return }
                         Task { await loadMore() }
                     }
                 }
@@ -254,7 +256,8 @@ struct MessagesView: View {
     }
 
     private func loadMore() async {
-        await loadMore(generation: requestGeneration, replacing: false)
+        // 只有回到第一页才重置游标；被本地规则滤空的页要接着往后翻。
+        await loadMore(generation: requestGeneration, replacing: nextPage == 1)
     }
 
     private func loadMore(

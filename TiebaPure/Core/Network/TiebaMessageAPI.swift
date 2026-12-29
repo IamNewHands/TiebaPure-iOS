@@ -34,9 +34,13 @@ enum MessagePaginationPolicy {
         after page: MessagesPage,
         requestedPage: Int
     ) -> MessagePaginationState {
-        MessagePaginationState(
-            nextPage: max(page.currentPage, requestedPage) + 1,
-            hasMore: page.hasMore
+        let next = TiebaPaginationPolicy.nextPage(
+            requestedPage: requestedPage,
+            responseCurrentPage: page.currentPage
+        )
+        return MessagePaginationState(
+            nextPage: next ?? requestedPage,
+            hasMore: page.hasMore && next != nil
         )
     }
 }

@@ -197,7 +197,8 @@ enum TiebaContentFilter {
     }
 
     static func shouldMap(post: Tieba_Post) -> Bool {
-        if post.hasAdvertisement { return false }
+        // Field 55 also shows up on ordinary replies that carry real nested
+        // posts, so an advertisement marker alone cannot drop the whole floor.
         if post.isFold != 0 { return false }
         if post.content.contains(where: shouldKeep(content:)) { return true }
         // A content-less floor with 楼中楼 still owns reachable text replies.

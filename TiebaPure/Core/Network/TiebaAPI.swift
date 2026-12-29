@@ -586,7 +586,7 @@ extension TiebaAPI {
         )
         try validateTiebaError(response.error)
         guard response.hasData else { throw TiebaAPIError.emptyResponse }
-        return PostMapper.threadPage(from: response)
+        return PostMapper.threadPage(from: response, requestedPage: page)
     }
 
     func subposts(

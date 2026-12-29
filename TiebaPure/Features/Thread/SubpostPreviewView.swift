@@ -17,7 +17,9 @@ struct SubpostPreviewView: View {
         onOpenTiebaRoute: ((ExternalRoute) -> Void)? = nil
     ) {
         self.subposts = Array(subposts.prefix(3))
-        self.totalCount = totalCount
+        // Local block rules can empty the preview while the floor still owns
+        // replies, so the count must never fall below what is displayed.
+        self.totalCount = max(totalCount, subposts.count)
         self.threadAuthorID = threadAuthorID
         self.onOpenAll = onOpenAll
         self.onOpenUser = onOpenUser
@@ -25,7 +27,7 @@ struct SubpostPreviewView: View {
     }
 
     var body: some View {
-        if subposts.isEmpty == false {
+        if subposts.isEmpty == false || (totalCount > 0 && onOpenAll != nil) {
             VStack(alignment: .leading, spacing: SubpostPreviewLayout.openAllTopSpacing) {
                 VStack(alignment: .leading, spacing: SubpostPreviewLayout.rowSpacing) {
                     ForEach(subposts) { subpost in
@@ -39,7 +41,7 @@ struct SubpostPreviewView: View {
                     }
                 }
 
-                if totalCount > subposts.count, let onOpenAll {
+                if totalCount > 0, let onOpenAll {
                     Button {
                         onOpenAll()
                     } label: {

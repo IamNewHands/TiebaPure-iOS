@@ -7,11 +7,26 @@ enum PostMapper {
 
     static func subpostBlocks(
         from contents: [Tieba_PbContent],
-        usersByID: [Int64: Tieba_User]
+        usersByID: [Int64: Tieba_User],
+        isPreview: Bool = false
     ) -> [ContentBlock] {
-        let mapped = blocks(from: contents)
+        let mapped = isPreview ? previewBlocks(contents) : blocks(from: contents)
         let resolved = ReplyTargetResolver.resolve(in: mapped, usersByID: usersByID)
         return TiebaLinkExtractor.extractLinks(from: resolved)
+    }
+
+    /// PBPage inserts a separate separator after the preview author.
+    /// PBFloor supplies the actual body and must keep user punctuation.
+    private static func previewBlocks(_ contents: [Tieba_PbContent]) -> [ContentBlock] {
+        guard contents.count > 1, contents[0].type == 0 else { return blocks(from: contents) }
+        switch contents[0].text {
+        case " : ":
+            return blocks(from: Array(contents.dropFirst()))
+        case " 回复 " where contents[1].type == 4:
+            return [.text("回复 ")] + blocks(from: Array(contents.dropFirst()))
+        default:
+            return blocks(from: contents)
+        }
     }
 
     static func blocks(from content: Tieba_PbContent) -> [ContentBlock] {
@@ -153,11 +168,15 @@ enum PostMapper {
             isLiked: proto.agree.hasAgree_p != 0,
             previewSubposts: proto.subPostList.subPostList
                 .filter(TiebaContentFilter.shouldKeep(subpost:))
-                .map { subpost($0, usersByID: usersByID) }
+                .map { subpost($0, usersByID: usersByID, isPreview: true) }
         )
     }
 
-    static func subpost(_ proto: Tieba_SubPostList, usersByID: [Int64: Tieba_User] = [:]) -> Subpost {
+    static func subpost(
+        _ proto: Tieba_SubPostList,
+        usersByID: [Int64: Tieba_User] = [:],
+        isPreview: Bool = false
+    ) -> Subpost {
         let author = UserMapper.fromUser(
             proto.hasAuthor ? proto.author : Tieba_User(),
             fallbackID: proto.authorID,
@@ -169,7 +188,11 @@ enum PostMapper {
             floor: Int(proto.floor),
             author: author,
             ipAddress: firstNonEmpty(author.ipAddress, proto.location.name),
-            blocks: subpostBlocks(from: proto.content, usersByID: usersByID),
+            blocks: subpostBlocks(
+                from: proto.content,
+                usersByID: usersByID,
+                isPreview: isPreview
+            ),
             createdAt: proto.time == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(proto.time)),
             likeCount: Int(proto.agree.agreeNum),
             isLiked: proto.agree.hasAgree_p != 0
@@ -180,7 +203,10 @@ enum PostMapper {
         subpost(proto)
     }
 
-    static func threadPage(from response: Tieba_PbPage_PbPageResponse) -> ThreadPage {
+    static func threadPage(
+        from response: Tieba_PbPage_PbPageResponse,
+        requestedPage: Int = 1
+    ) -> ThreadPage {
         let data = response.data
         var usersByID: [Int64: Tieba_User] = [:]
         for user in data.userList {
@@ -206,6 +232,9 @@ enum PostMapper {
             )
         }
 
+        // A pid can jump forward. A missing or stale page number must not
+        // make the reader request pages past the end.
+        let current = max(requestedPage, Int(data.page.currentPage))
         return ThreadPage(
             thread: thread,
             forum: forum,
@@ -213,7 +242,8 @@ enum PostMapper {
             posts: posts,
             currentPage: Int(data.page.currentPage),
             totalPage: Int(data.page.totalPage),
-            hasMore: data.page.currentPage < data.page.totalPage || data.page.hasMore_p != 0,
+            hasMore: current < Int(Int32.max)
+                && (current < Int(data.page.totalPage) || data.page.hasMore_p != 0),
             isCollected: data.thread.collectStatus != 0
         )
     }
