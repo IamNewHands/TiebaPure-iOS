@@ -22,6 +22,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# GitHub's macos-26 label schedules on the arm64 hosted pool. That pool has
+# been returning "The job was not acquired by Runner of type hosted" after a
+# 15-minute queue, so every macOS lane below pins macos-26-intel instead: the
+# x64 pool built from the same macOS 26 image, with the same Xcode 26.6 and
+# iOS 26.5 simulator runtime.
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   DERIVED_DATA: /tmp/TiebaPureDerivedData
@@ -42,7 +47,7 @@ jobs:
     # was cancelled, which took the packaging with it.
     if: ${{ !cancelled() }}
     needs: [release-artifact]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -51,9 +56,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.DERIVED_DATA }}
-          key: tieba-deriveddata-${{ runner.os }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**') }}
+          key: tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**') }}
           restore-keys: |
-            tieba-deriveddata-${{ runner.os }}-
+            tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Compile app and test bundles
         run: |
@@ -79,17 +84,17 @@ jobs:
   # not recompiled from scratch on every run.
   unit-tests:
     name: Unit tests + iOS 16 linkage
-    # The macOS lanes run one at a time. Four jobs requesting macos-26 at
+    # The macOS lanes run one at a time. Four jobs requesting the macOS runner at
     # once was what lost the runner: GitHub cancelled every one of them
     # with "not acquired by Runner of type hosted" after the queue gave up,
     # so nothing was compiled. One job per stage is slower on a healthy
     # queue and far more likely to finish on a congested one.
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
-    # Chained behind the release job so only one macos-26 job is in flight at
+    # Chained behind the release job so only one macOS job is in flight at
     # a time. On a pull request the release job is skipped and this one still
     # runs, which is what `!cancelled()` buys.
     needs: [build-only]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -98,7 +103,7 @@ jobs:
         run: |
           source scripts/ci-simulator.sh
           if [ -z "$(ci_runtime_id)" ]; then
-            echo "::error::The macos-26 image does not contain the pinned iOS runtime."
+            echo "::error::The macOS runner image does not contain the pinned iOS runtime."
             exit 1
           fi
           udid="$(ci_create_simulator "$(ci_iphone_device_type)" 'TiebaPure CI')"
@@ -109,9 +114,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.DERIVED_DATA }}
-          key: tieba-deriveddata-${{ runner.os }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
+          key: tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
           restore-keys: |
-            tieba-deriveddata-${{ runner.os }}-
+            tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Unit tests
         run: |
@@ -163,7 +168,7 @@ jobs:
     name: UI smoke tests (iPhone)
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
     needs: [unit-tests]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -179,9 +184,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.DERIVED_DATA }}
-          key: tieba-deriveddata-${{ runner.os }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
+          key: tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
           restore-keys: |
-            tieba-deriveddata-${{ runner.os }}-
+            tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Fixture UI smoke tests
         run: |
@@ -211,7 +216,7 @@ jobs:
     name: UI smoke test (iPad)
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
     needs: [ui-tests-iphone]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -227,9 +232,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.DERIVED_DATA }}
-          key: tieba-deriveddata-${{ runner.os }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
+          key: tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
           restore-keys: |
-            tieba-deriveddata-${{ runner.os }}-
+            tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-
 
       - name: iPad split layout smoke test
         run: |
@@ -261,7 +266,7 @@ jobs:
         || (github.event_name == 'push' && github.ref == 'refs/heads/main')
       )
     needs: []
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -270,9 +275,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.DERIVED_DATA }}
-          key: tieba-deriveddata-${{ runner.os }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
+          key: tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('project.yml', 'TiebaPure.xcodeproj/**', 'TiebaPure/**', 'TiebaPureTests/**', 'TiebaPureUITests/**', 'TiebaPureOpenIn/**') }}
           restore-keys: |
-            tieba-deriveddata-${{ runner.os }}-
+            tieba-deriveddata-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Release build
         run: |

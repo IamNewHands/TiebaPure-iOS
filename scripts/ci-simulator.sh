@@ -6,7 +6,7 @@
 # already run under `bash -e`, and the retry loops here rely on non-zero
 # returns being observable rather than fatal.
 
-# Match the runtime by version, not build number. macos-26 preinstalls iOS
+# Match the runtime by version, not build number. The macOS 26 images preinstall iOS
 # 26.2/26.4/26.5, so pinning a build that is not on the image cost every job a
 # ~15 minute download. 26.5 is the runtime that ships with the default Xcode.
 CI_RUNTIME_VERSION="26.5"
@@ -47,7 +47,15 @@ ci_install_runtime() {
     # runtime. It is slow, so it announces itself rather than silently
     # adding a quarter of an hour to every job.
     echo "::warning::iOS $CI_RUNTIME_VERSION is not preinstalled; downloading it (slow)."
-    xcodebuild -downloadPlatform iOS -architectureVariant arm64
+    # The variant has to match the host: macos-26-intel runs x86_64 simulators,
+    # arm64 runners run arm64 ones. Requesting the wrong slice leaves simctl
+    # unable to see the freshly downloaded runtime.
+    local variant
+    case "$(uname -m)" in
+      arm64) variant=arm64 ;;
+      *) variant=x86_64 ;;
+    esac
+    xcodebuild -downloadPlatform iOS -architectureVariant "$variant"
   fi
   ci_refresh_core_simulator
   test -n "$(ci_runtime_id)"
