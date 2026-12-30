@@ -27,6 +27,8 @@ concurrency:
 # 15-minute queue, so every macOS lane below pins macos-26-intel instead: the
 # x64 pool built from the same macOS 26 image, with the same Xcode 26.6 and
 # iOS 26.5 simulator runtime.
+# The test lanes get 60 minutes rather than 30: the first simulator boot on the
+# x64 pool takes about 8 minutes and the suites themselves run slower.
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   DERIVED_DATA: /tmp/TiebaPureDerivedData
@@ -95,7 +97,7 @@ jobs:
     # runs, which is what `!cancelled()` buys.
     needs: [build-only]
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -169,7 +171,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
     needs: [unit-tests]
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -217,7 +219,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all') }}
     needs: [ui-tests-iphone]
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
